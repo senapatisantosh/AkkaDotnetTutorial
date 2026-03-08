@@ -1,0 +1,133 @@
+# ──────────────────────────────────────────────
+# Akka.NET HOCON Configuration for IoT Tutorial
+# ──────────────────────────────────────────────
+
+akka {
+    # Logging
+    loglevel = INFO
+    loggers = ["Akka.Event.DefaultLogger"]
+
+    actor {
+        # Default mailbox — FIFO, processes one message at a time.
+        # This is the foundation of the Actor Model's safety guarantee:
+        # no concurrent access to actor state.
+        default-mailbox {
+            mailbox-type = "Akka.Dispatch.UnboundedMailbox, Akka"
+        }
+
+        # Priority mailbox example — alerts get processed before telemetry.
+        # Assign to specific actors via Props.WithMailbox("priority-mailbox")
+        priority-mailbox {
+            mailbox-type = "Akka.Dispatch.UnboundedPriorityMailbox, Akka"
+        }
+
+        # Default supervision strategy
+        # OneForOne: only the failed child is restarted (not siblings).
+        # Use AllForOne when children are tightly coupled.
+        guardian-supervisor-strategy = "Akka.Actor.DefaultSupervisorStrategy"
+
+        # Serialization settings (important for persistence + remoting)
+        serializers {
+            json = "Akka.Serialization.NewtonSoftJsonSerializer, Akka.Serialization.NewtonSoftJson"
+        }
+
+        serialization-bindings {
+            "System.Object" = json
+        }
+
+        deployment {
+            # Router deployment via config (alternative to code-based setup)
+            /telemetry-router/round-robin-pool {
+                router = round-robin-pool
+                nr-of-instances = 5
+            }
+
+            /telemetry-router/consistent-hash-pool {
+                router = consistent-hashing-pool
+                nr-of-instances = 5
+            }
+
+            /telemetry-router/broadcast-pool {
+                router = broadcast-pool
+                nr-of-instances = 5
+            }
+        }
+    }
+
+    # ── Persistence Configuration ──
+    # Stores events and snapshots in SQL.
+    # Switch provider by changing the connection string and plugin.
+    persistence {
+        journal {
+            plugin = "akka.persistence.journal.sql"
+            sql {
+                class = "Akka.Persistence.Sql.Journal.SqlWriteJournal, Akka.Persistence.Sql"
+                connection-string = "Data Source=iot-tutorial.db"
+                provider-name = "SQLite"
+
+                # Journal table settings
+                auto-initialize = true
+            }
+        }
+
+        snapshot-store {
+            plugin = "akka.persistence.snapshot-store.sql"
+            sql {
+                class = "Akka.Persistence.Sql.Snapshot.SqlSnapshotStore, Akka.Persistence.Sql"
+                connection-string = "Data Source=iot-tutorial.db"
+                provider-name = "SQLite"
+
+                auto-initialize = true
+            }
+        }
+
+        # Query interface for reading event streams
+        query.journal.sql {
+            class = "Akka.Persistence.Sql.Query.SqlReadJournalProvider, Akka.Persistence.Sql"
+            connection-string = "Data Source=iot-tutorial.db"
+            provider-name = "SQLite"
+        }
+    }
+
+    # ── Cluster Configuration (for scaling beyond single node) ──
+    # Uncomment when running multi-node.
+    #
+    # remote {
+    #     dot-netty.tcp {
+    #         hostname = "127.0.0.1"
+    #         port = 8081
+    #     }
+    # }
+    #
+    # cluster {
+    #     seed-nodes = ["akka.tcp://iot-tutorial@127.0.0.1:8081"]
+    #     roles = ["iot-processor"]
+    #
+    #     sharding {
+    #         # Shard coordinator is a cluster singleton
+    #         guardian-name = "iot-device-sharding"
+    #         role = "iot-processor"
+    #
+    #         # Passivate idle devices after 2 minutes
+    #         passivate-idle-entity-after = 120s
+    #     }
+    #
+    #     singleton {
+    #         singleton-name = "fleet-monitor"
+    #         role = "iot-processor"
+    #         min-number-of-hand-over-retries = 15
+    #     }
+    # }
+
+    # ── Stream Configuration ──
+    stream {
+        materializer {
+            # Initial buffer size per stream stage
+            initial-input-buffer-size = 4
+            max-input-buffer-size = 16
+
+            # Auto-fusing combines multiple stages into one for efficiency
+            auto-fusing = on
+        }
+    }
+}
